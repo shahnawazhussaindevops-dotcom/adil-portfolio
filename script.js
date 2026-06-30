@@ -373,4 +373,141 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // =============================================
+  // 13. DECRYPTED TEXT EFFECT
+  // =============================================
+  class DecryptedText {
+    constructor(element, options = {}) {
+      this.element = element;
+      this.text = element.dataset.text || element.textContent;
+      this.speed = options.speed || 50;
+      this.maxIterations = options.maxIterations || 10;
+      this.sequential = options.sequential || false;
+      this.revealDirection = options.revealDirection || 'start';
+      this.useOriginalCharsOnly = options.useOriginalCharsOnly || false;
+      this.characters = options.characters || 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!@#$%^&*()_+';
+      
+      this.isAnimating = false;
+      this.revealedIndices = new Set();
+      this.interval = null;
+      this.direction = 'forward';
+      this.currentIteration = 0;
+      
+      this.availableChars = this.useOriginalCharsOnly 
+        ? Array.from(new Set(this.text.split(''))).filter(c => c !== ' ')
+        : this.characters.split('');
+
+      this.order = this.computeOrder(this.text.length);
+      this.pointer = 0;
+
+      // Encrypt initially
+      this.element.textContent = this.shuffleText(new Set());
+      
+      this.initObserver();
+    }
+
+    shuffleText(currentRevealed) {
+      return this.text.split('').map((char, i) => {
+        if (char === ' ') return ' ';
+        if (currentRevealed.has(i)) return this.text[i];
+        return this.availableChars[Math.floor(Math.random() * this.availableChars.length)];
+      }).join('');
+    }
+
+    computeOrder(len) {
+      const order = [];
+      if (len <= 0) return order;
+      if (this.revealDirection === 'start') {
+        for (let i = 0; i < len; i++) order.push(i);
+      } else if (this.revealDirection === 'end') {
+        for (let i = len - 1; i >= 0; i--) order.push(i);
+      } else { // center
+        const middle = Math.floor(len / 2);
+        let offset = 0;
+        while (order.length < len) {
+          if (offset % 2 === 0) {
+            const idx = middle + offset / 2;
+            if (idx >= 0 && idx < len) order.push(idx);
+          } else {
+            const idx = middle - Math.ceil(offset / 2);
+            if (idx >= 0 && idx < len) order.push(idx);
+          }
+          offset++;
+        }
+      }
+      return order.slice(0, len);
+    }
+
+    triggerDecrypt() {
+      if (this.sequential) {
+        this.order = this.computeOrder(this.text.length);
+        this.pointer = 0;
+        this.revealedIndices = new Set();
+      } else {
+        this.revealedIndices = new Set();
+      }
+      this.direction = 'forward';
+      this.isAnimating = true;
+      this.currentIteration = 0;
+      
+      this.startAnimation();
+    }
+    
+    startAnimation() {
+      clearInterval(this.interval);
+      
+      this.interval = setInterval(() => {
+        if (this.sequential) {
+          if (this.revealedIndices.size < this.text.length) {
+             // For start direction, order[pointer] might be out of bounds if pointer > len. Protected by size < text.length.
+             if (this.pointer < this.order.length) {
+               const nextIndex = this.order[this.pointer++];
+               this.revealedIndices.add(nextIndex);
+             }
+             this.element.textContent = this.shuffleText(this.revealedIndices);
+          } else {
+             clearInterval(this.interval);
+             this.isAnimating = false;
+             this.element.textContent = this.text;
+          }
+        } else {
+          // Non-sequential
+          this.element.textContent = this.shuffleText(this.revealedIndices);
+          this.currentIteration++;
+          if (this.currentIteration >= this.maxIterations) {
+             clearInterval(this.interval);
+             this.isAnimating = false;
+             this.element.textContent = this.text;
+          }
+        }
+      }, this.speed);
+    }
+
+    initObserver() {
+      const observer = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            // Delay slightly to sync with the hero entrance slide-up animation
+            setTimeout(() => {
+              this.triggerDecrypt();
+            }, 500); 
+            observer.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.1 });
+      
+      observer.observe(this.element);
+    }
+  }
+
+  const decryptedTarget = document.getElementById('decrypted-architecting');
+  if (decryptedTarget) {
+    new DecryptedText(decryptedTarget, {
+      speed: 60,
+      maxIterations: 20,
+      sequential: true,
+      revealDirection: 'start'
+    });
+  }
+
 });
