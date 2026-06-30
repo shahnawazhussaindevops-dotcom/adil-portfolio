@@ -374,140 +374,116 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // =============================================
-  // 13. DECRYPTED TEXT EFFECT
+  // 13. VARIABLE PROXIMITY FONT EFFECT
   // =============================================
-  class DecryptedText {
-    constructor(element, options = {}) {
-      this.element = element;
-      this.text = element.dataset.text || element.textContent;
-      this.speed = options.speed || 50;
-      this.maxIterations = options.maxIterations || 10;
-      this.sequential = options.sequential || false;
-      this.revealDirection = options.revealDirection || 'start';
-      this.useOriginalCharsOnly = options.useOriginalCharsOnly || false;
-      this.characters = options.characters || 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!@#$%^&*()_+';
+  class VariableProximity {
+    constructor(elements, options = {}) {
+      this.elements = elements;
+      this.radius = options.radius || 150;
+      this.fromWeight = options.fromWeight || 300;
+      this.toWeight = options.toWeight || 900;
+      this.falloff = options.falloff || 'linear';
       
-      this.isAnimating = false;
-      this.revealedIndices = new Set();
-      this.interval = null;
-      this.direction = 'forward';
-      this.currentIteration = 0;
+      this.letterElements = [];
+      this.mousePos = { x: -1000, y: -1000 };
+      this.lastMousePos = { x: null, y: null };
       
-      this.availableChars = this.useOriginalCharsOnly 
-        ? Array.from(new Set(this.text.split(''))).filter(c => c !== ' ')
-        : this.characters.split('');
-
-      this.order = this.computeOrder(this.text.length);
-      this.pointer = 0;
-
-      // Encrypt initially
-      this.element.textContent = this.shuffleText(new Set());
-      
-      this.initObserver();
+      this.initLetters();
+      this.bindEvents();
+      this.startLoop();
     }
 
-    shuffleText(currentRevealed) {
-      return this.text.split('').map((char, i) => {
-        if (char === ' ') return ' ';
-        if (currentRevealed.has(i)) return this.text[i];
-        return this.availableChars[Math.floor(Math.random() * this.availableChars.length)];
-      }).join('');
-    }
-
-    computeOrder(len) {
-      const order = [];
-      if (len <= 0) return order;
-      if (this.revealDirection === 'start') {
-        for (let i = 0; i < len; i++) order.push(i);
-      } else if (this.revealDirection === 'end') {
-        for (let i = len - 1; i >= 0; i--) order.push(i);
-      } else { // center
-        const middle = Math.floor(len / 2);
-        let offset = 0;
-        while (order.length < len) {
-          if (offset % 2 === 0) {
-            const idx = middle + offset / 2;
-            if (idx >= 0 && idx < len) order.push(idx);
+    initLetters() {
+      this.elements.forEach(wordEl => {
+        const text = wordEl.textContent.trim();
+        wordEl.textContent = ''; // clear
+        
+        // Wrap each character in a span
+        for (let i = 0; i < text.length; i++) {
+          const charSpan = document.createElement('span');
+          // Preserve spaces if any exist inside the word block
+          if (text[i] === ' ') {
+            charSpan.innerHTML = '&nbsp;';
           } else {
-            const idx = middle - Math.ceil(offset / 2);
-            if (idx >= 0 && idx < len) order.push(idx);
+            charSpan.textContent = text[i];
           }
-          offset++;
+          charSpan.style.display = 'inline-block';
+          // Use will-change for performance since we animate this continuously on mousemove
+          charSpan.style.willChange = 'font-variation-settings';
+          charSpan.style.fontVariationSettings = `'wght' ${this.fromWeight}`;
+          
+          wordEl.appendChild(charSpan);
+          this.letterElements.push(charSpan);
         }
-      }
-      return order.slice(0, len);
+      });
     }
 
-    triggerDecrypt() {
-      if (this.sequential) {
-        this.order = this.computeOrder(this.text.length);
-        this.pointer = 0;
-        this.revealedIndices = new Set();
-      } else {
-        this.revealedIndices = new Set();
-      }
-      this.direction = 'forward';
-      this.isAnimating = true;
-      this.currentIteration = 0;
+    bindEvents() {
+      window.addEventListener('mousemove', (e) => {
+        this.mousePos.x = e.clientX;
+        this.mousePos.y = e.clientY;
+      });
       
-      this.startAnimation();
-    }
-    
-    startAnimation() {
-      clearInterval(this.interval);
-      
-      this.interval = setInterval(() => {
-        if (this.sequential) {
-          if (this.revealedIndices.size < this.text.length) {
-             // For start direction, order[pointer] might be out of bounds if pointer > len. Protected by size < text.length.
-             if (this.pointer < this.order.length) {
-               const nextIndex = this.order[this.pointer++];
-               this.revealedIndices.add(nextIndex);
-             }
-             this.element.textContent = this.shuffleText(this.revealedIndices);
-          } else {
-             clearInterval(this.interval);
-             this.isAnimating = false;
-             this.element.textContent = this.text;
-          }
-        } else {
-          // Non-sequential
-          this.element.textContent = this.shuffleText(this.revealedIndices);
-          this.currentIteration++;
-          if (this.currentIteration >= this.maxIterations) {
-             clearInterval(this.interval);
-             this.isAnimating = false;
-             this.element.textContent = this.text;
-          }
+      window.addEventListener('touchmove', (e) => {
+        if (e.touches.length > 0) {
+          this.mousePos.x = e.touches[0].clientX;
+          this.mousePos.y = e.touches[0].clientY;
         }
-      }, this.speed);
+      });
     }
 
-    initObserver() {
-      const observer = new IntersectionObserver((entries) => {
-        entries.forEach(entry => {
-          if (entry.isIntersecting) {
-            // Delay slightly to sync with the hero entrance slide-up animation
-            setTimeout(() => {
-              this.triggerDecrypt();
-            }, 500); 
-            observer.unobserve(entry.target);
-          }
-        });
-      }, { threshold: 0.1 });
+    calculateFalloff(distance) {
+      const norm = Math.max(0, 1 - distance / this.radius);
+      switch (this.falloff) {
+        case 'exponential': return norm ** 2;
+        case 'gaussian': return Math.exp(-((distance / (this.radius / 2)) ** 2) / 2);
+        case 'linear':
+        default: return norm;
+      }
+    }
+
+    startLoop() {
+      const tick = () => {
+        if (this.mousePos.x !== this.lastMousePos.x || this.mousePos.y !== this.lastMousePos.y) {
+          this.lastMousePos.x = this.mousePos.x;
+          this.lastMousePos.y = this.mousePos.y;
+
+          this.letterElements.forEach(letter => {
+            const rect = letter.getBoundingClientRect();
+            // Calculate center of letter relative to viewport
+            const letterCenterX = rect.left + rect.width / 2;
+            const letterCenterY = rect.top + rect.height / 2;
+            
+            const distance = Math.sqrt((this.mousePos.x - letterCenterX) ** 2 + (this.mousePos.y - letterCenterY) ** 2);
+            
+            if (distance >= this.radius) {
+              letter.style.fontVariationSettings = `'wght' ${this.fromWeight}`;
+            } else {
+              const falloffValue = this.calculateFalloff(distance);
+              const interpolatedWeight = this.fromWeight + (this.toWeight - this.fromWeight) * falloffValue;
+              letter.style.fontVariationSettings = `'wght' ${interpolatedWeight}`;
+            }
+          });
+        }
+        
+        requestAnimationFrame(tick);
+      };
       
-      observer.observe(this.element);
+      requestAnimationFrame(tick);
     }
   }
 
-  const decryptedTarget = document.getElementById('decrypted-architecting');
-  if (decryptedTarget) {
-    new DecryptedText(decryptedTarget, {
-      speed: 60,
-      maxIterations: 20,
-      sequential: true,
-      revealDirection: 'start'
-    });
+  // Target the proximity words if we are on a device with hover
+  if (window.matchMedia('(hover: hover)').matches) {
+    const proximityWords = document.querySelectorAll('.proximity-word');
+    if (proximityWords.length > 0) {
+      new VariableProximity(proximityWords, {
+        radius: 300, // A massive 300px radius looks good on large typography
+        fromWeight: 300,
+        toWeight: 900,
+        falloff: 'gaussian' // Smooth rounded transition
+      });
+    }
   }
 
 });
